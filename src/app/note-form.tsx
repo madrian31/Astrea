@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Dimensions,
   Keyboard,
+  KeyboardAvoidingView,
   KeyboardEvent,
   Modal,
   Platform,
@@ -674,7 +675,7 @@ const CARD_THEMES = [
   {
     id: "midnight",
     label: "Midnight",
-    emoji: "moon", // ✅ valid free icon
+    emoji: "moon",
     bg: "#0d0d1a",
     accent: "#7c5fc4",
     accentLight: "#c084fc",
@@ -687,7 +688,7 @@ const CARD_THEMES = [
   {
     id: "dawn",
     label: "Dawn",
-    emoji: "sun", // ✅ fixed: was "sun-horizon" (pro-only, renders "?" on mobile)
+    emoji: "sun",
     bg: "#1a0e06",
     accent: "#c2752a",
     accentLight: "#f59e0b",
@@ -700,7 +701,7 @@ const CARD_THEMES = [
   {
     id: "forest",
     label: "Forest",
-    emoji: "seedling", // ✅ valid free icon
+    emoji: "seedling",
     bg: "#071410",
     accent: "#2d7a5a",
     accentLight: "#4ade80",
@@ -713,7 +714,7 @@ const CARD_THEMES = [
   {
     id: "ocean",
     label: "Ocean",
-    emoji: "water", // ✅ valid free icon
+    emoji: "water",
     bg: "#060e1a",
     accent: "#1d5fa8",
     accentLight: "#60a5fa",
@@ -1853,6 +1854,9 @@ export default function NoteForm() {
   const [globalTags, setGlobalTags] = useState<string[]>([]);
   const [selectedValence, setSelectedValence] = useState<number | null>(null);
 
+  // ── FIX: track keyboard height inside Tags modal ──────────────────────────
+  const [tagsModalKbHeight, setTagsModalKbHeight] = useState(0);
+
   const [showDevotionShareModal, setShowDevotionShareModal] = useState(false);
   const [showNoteShareModal, setShowNoteShareModal] = useState(false);
   const [noteDate, setNoteDate] = useState(new Date().toISOString());
@@ -1907,6 +1911,26 @@ export default function NoteForm() {
       s2.remove();
     };
   }, []);
+
+  // ── FIX: separate keyboard listener for Tags modal ────────────────────────
+  useEffect(() => {
+    if (picker !== "tags") {
+      setTagsModalKbHeight(0);
+      return;
+    }
+    const showEvt =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvt =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const s1 = Keyboard.addListener(showEvt, (e: KeyboardEvent) => {
+      setTagsModalKbHeight(e.endCoordinates.height);
+    });
+    const s2 = Keyboard.addListener(hideEvt, () => setTagsModalKbHeight(0));
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, [picker]);
 
   useFocusEffect(
     useCallback(() => {
@@ -2257,6 +2281,15 @@ export default function NoteForm() {
   const wordCount = editorText.trim().split(/\s+/).filter(Boolean).length;
 
   const activeSeg = segsRef.current[activeParagraphIdx];
+
+  // ── FIX: dynamic scroll height for Tags modal based on keyboard ───────────
+  const tagsScrollMaxHeight =
+    tagsModalKbHeight > 0
+      ? Math.max(
+          160,
+          Dimensions.get("window").height * 0.45 - tagsModalKbHeight,
+        )
+      : 420;
 
   return (
     <View style={{ flex: 1, backgroundColor: "#161616" }}>
@@ -2843,7 +2876,7 @@ export default function NoteForm() {
         </TouchableOpacity>
       </Modal>
 
-      {/* Tags Picker Modal */}
+      {/* ── FIX: Tags Picker Modal — now with KeyboardAvoidingView ── */}
       <Modal
         transparent
         visible={picker === "tags"}
@@ -2855,143 +2888,180 @@ export default function NoteForm() {
           activeOpacity={1}
           onPress={() => setPicker(null)}
         >
-          <TouchableOpacity activeOpacity={1} style={s.sheet}>
-            <View style={s.sheetHandle} />
-            <View style={s.sheetHeader}>
-              <Text style={s.sheetTitle}>Tags</Text>
-              <TouchableOpacity onPress={() => setPicker(null)}>
-                <IconX color="#555" />
-              </TouchableOpacity>
-            </View>
-            <ScrollView
-              style={{ maxHeight: 420 }}
-              contentContainerStyle={{ paddingBottom: 24 }}
-              keyboardShouldPersistTaps="handled"
-            >
-              <View
-                style={[
-                  s.tagSectionHeader,
-                  { marginHorizontal: 18, marginTop: 14, marginBottom: 6 },
-                ]}
-              >
-                <Text style={s.tagCounterLabel}>Selected</Text>
-                <Text
-                  style={[
-                    s.tagCounter,
-                    { color: tags.length >= MAX_TAGS ? "#ef4444" : "#555" },
-                  ]}
-                >
-                  {tags.length}/{MAX_TAGS}
-                </Text>
-              </View>
-              {tags.length >= MAX_TAGS && (
-                <Text
-                  style={[
-                    s.tagEmptyHint,
-                    { color: "#ef444488", marginBottom: 8 },
-                  ]}
-                >
-                  Maximum na. Mag-remove muna ng tag para makapili ng iba.
-                </Text>
-              )}
-              {globalTags.length > 0 ? (
-                <View style={s.moodTagsGrid}>
-                  {globalTags.map((tag) => {
-                    const isActive = tags.includes(tag);
-                    const isDisabled = !isActive && tags.length >= MAX_TAGS;
-                    return (
-                      <View key={tag} style={s.moodTagPillRow}>
-                        <TouchableOpacity
-                          onPress={() => toggleTag(tag)}
-                          disabled={isDisabled}
-                          style={[
-                            s.moodTagPill,
-                            { flex: 1 },
-                            isActive
-                              ? {
-                                  backgroundColor: journalColor + "33",
-                                  borderColor: journalColor,
-                                }
-                              : isDisabled
-                                ? {
-                                    backgroundColor: "#141414",
-                                    borderColor: "#1e1e1e",
-                                  }
-                                : {
-                                    backgroundColor: "#1a1a1a",
-                                    borderColor: "#2a2a2a",
-                                  },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              s.moodTagText,
-                              {
-                                color: isActive
-                                  ? journalColor
-                                  : isDisabled
-                                    ? "#333"
-                                    : "#666",
-                              },
-                            ]}
-                          >
-                            #{tag}
-                          </Text>
-                          {isActive && <IconCheck color={journalColor} />}
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => deleteGlobalTag(tag)}
-                          style={s.tagDeleteBtn}
-                          hitSlop={8}
-                        >
-                          <IconX color="#2a2a2a" />
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })}
-                </View>
-              ) : (
-                <Text style={[s.tagEmptyHint, { marginTop: 16 }]}>
-                  No tags yet. Create a new one below.
-                </Text>
-              )}
-              <View
-                style={{
-                  height: 1,
-                  backgroundColor: "#1e1e1e",
-                  marginHorizontal: 18,
-                  marginTop: 16,
-                  marginBottom: 16,
-                }}
-              />
-              <Text style={s.moodSectionLabel}>CREATE NEW TAG</Text>
-              <View style={s.tagInputRow}>
-                <TextInput
-                  style={s.tagTextInput}
-                  placeholder="Tag name..."
-                  placeholderTextColor="#444"
-                  value={tagInput}
-                  onChangeText={setTagInput}
-                  onSubmitEditing={() => addTag(tagInput)}
-                  returnKeyType="done"
-                  selectionColor={journalColor}
-                  autoCapitalize="none"
-                />
-                <TouchableOpacity
-                  onPress={() => addTag(tagInput)}
-                  style={[
-                    s.tagAddBtn,
-                    {
-                      backgroundColor: journalColor,
-                      opacity: tags.length >= MAX_TAGS ? 0.35 : 1,
-                    },
-                  ]}
-                >
-                  <Text style={{ color: "#fff", fontWeight: "600" }}>Add</Text>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            keyboardVerticalOffset={0}
+          >
+            <TouchableOpacity activeOpacity={1} style={s.sheet}>
+              <View style={s.sheetHandle} />
+              <View style={s.sheetHeader}>
+                <Text style={s.sheetTitle}>Tags</Text>
+                <TouchableOpacity onPress={() => setPicker(null)}>
+                  <IconX color="#555" />
                 </TouchableOpacity>
               </View>
-            </ScrollView>
-          </TouchableOpacity>
+              <ScrollView
+                style={{ maxHeight: tagsScrollMaxHeight }}
+                contentContainerStyle={{ paddingBottom: 24 }}
+                keyboardShouldPersistTaps="handled"
+              >
+                <View
+                  style={[
+                    s.tagSectionHeader,
+                    { marginHorizontal: 18, marginTop: 14, marginBottom: 6 },
+                  ]}
+                >
+                  <Text style={s.tagCounterLabel}>Selected</Text>
+                  <Text
+                    style={[
+                      s.tagCounter,
+                      { color: tags.length >= MAX_TAGS ? "#ef4444" : "#555" },
+                    ]}
+                  >
+                    {tags.length}/{MAX_TAGS}
+                  </Text>
+                </View>
+                {tags.length >= MAX_TAGS && (
+                  <Text
+                    style={[
+                      s.tagEmptyHint,
+                      { color: "#ef444488", marginBottom: 8 },
+                    ]}
+                  >
+                    Maximum na. Mag-remove muna ng tag para makapili ng iba.
+                  </Text>
+                )}
+
+                {/* ── FIX: show selected tag pills at top of modal ── */}
+                {tags.length > 0 && (
+                  <View style={s.selectedTagsRow}>
+                    {tags.map((tag) => (
+                      <TouchableOpacity
+                        key={tag}
+                        onPress={() => removeTag(tag)}
+                        style={[
+                          s.selectedTagPill,
+                          {
+                            backgroundColor: journalColor + "33",
+                            borderColor: journalColor,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.selectedTagPillText,
+                            { color: journalColor },
+                          ]}
+                        >
+                          #{tag}
+                        </Text>
+                        <IconX color={journalColor} />
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+
+                {globalTags.length > 0 ? (
+                  <View style={s.moodTagsGrid}>
+                    {globalTags.map((tag) => {
+                      const isActive = tags.includes(tag);
+                      const isDisabled = !isActive && tags.length >= MAX_TAGS;
+                      return (
+                        <View key={tag} style={s.moodTagPillRow}>
+                          <TouchableOpacity
+                            onPress={() => toggleTag(tag)}
+                            disabled={isDisabled}
+                            style={[
+                              s.moodTagPill,
+                              { flex: 1 },
+                              isActive
+                                ? {
+                                    backgroundColor: journalColor + "33",
+                                    borderColor: journalColor,
+                                  }
+                                : isDisabled
+                                  ? {
+                                      backgroundColor: "#141414",
+                                      borderColor: "#1e1e1e",
+                                    }
+                                  : {
+                                      backgroundColor: "#1a1a1a",
+                                      borderColor: "#2a2a2a",
+                                    },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                s.moodTagText,
+                                {
+                                  color: isActive
+                                    ? journalColor
+                                    : isDisabled
+                                      ? "#333"
+                                      : "#666",
+                                },
+                              ]}
+                            >
+                              #{tag}
+                            </Text>
+                            {isActive && <IconCheck color={journalColor} />}
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => deleteGlobalTag(tag)}
+                            style={s.tagDeleteBtn}
+                            hitSlop={8}
+                          >
+                            <IconX color="#2a2a2a" />
+                          </TouchableOpacity>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <Text style={[s.tagEmptyHint, { marginTop: 16 }]}>
+                    No tags yet. Create a new one below.
+                  </Text>
+                )}
+                <View
+                  style={{
+                    height: 1,
+                    backgroundColor: "#1e1e1e",
+                    marginHorizontal: 18,
+                    marginTop: 16,
+                    marginBottom: 16,
+                  }}
+                />
+                <Text style={s.moodSectionLabel}>CREATE NEW TAG</Text>
+                <View style={s.tagInputRow}>
+                  <TextInput
+                    style={s.tagTextInput}
+                    placeholder="Tag name..."
+                    placeholderTextColor="#444"
+                    value={tagInput}
+                    onChangeText={setTagInput}
+                    onSubmitEditing={() => addTag(tagInput)}
+                    returnKeyType="done"
+                    selectionColor={journalColor}
+                    autoCapitalize="none"
+                  />
+                  <TouchableOpacity
+                    onPress={() => addTag(tagInput)}
+                    style={[
+                      s.tagAddBtn,
+                      {
+                        backgroundColor: journalColor,
+                        opacity: tags.length >= MAX_TAGS ? 0.35 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: "#fff", fontWeight: "600" }}>
+                      Add
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            </TouchableOpacity>
+          </KeyboardAvoidingView>
         </TouchableOpacity>
       </Modal>
 
@@ -3410,4 +3480,22 @@ const s = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 1,
   },
+  // ── NEW: selected tag pills row inside Tags modal ──────────────────────────
+  selectedTagsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
+  },
+  selectedTagPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  selectedTagPillText: { fontSize: 13, fontWeight: "700" },
 });
